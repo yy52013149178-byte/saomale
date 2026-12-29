@@ -89,7 +89,9 @@ jobs:
         run: python3 -c "import base64,urllib.request;open('android/icon.png','wb').write(base64.b64decode(open('icon.b64.txt').read()));urllib.request.urlretrieve('https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf','android/NotoSansSC-Regular.otf');print('icon and font ready')"
       - name: Build APK
         working-directory: android
-        run: buildozer android debug
+        run: |
+          python3 -c "import urllib.request,zipfile,os;os.makedirs(os.path.expanduser('~/.buildozer/android/platform/android-sdk/build-tools'),exist_ok=True);urllib.request.urlretrieve('https://dl.google.com/android/repository/build-tools_r34-linux.zip','/tmp/bt.zip');zipfile.ZipFile('/tmp/bt.zip').extractall(os.path.expanduser('~/.buildozer/android/platform/android-sdk/build-tools'));print(os.listdir(os.path.expanduser('~/.buildozer/android/platform/android-sdk/build-tools')))"
+          buildozer android debug
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
