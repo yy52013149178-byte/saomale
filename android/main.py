@@ -161,11 +161,13 @@ class SaomaleApp(App):
                            on_release=lambda *_: self.rename_bank()))
         top.add_widget(btn("删除", size_hint_x=None, width=dp(64),
                            on_release=lambda *_: self.delete_bank()))
+        top.add_widget(btn("重刷", size_hint_x=None, width=dp(64),
+                           on_release=lambda *_: self.reset_bank()))
         root.add_widget(top)
 
         filt = BoxLayout(size_hint_y=None, height=dp(42), spacing=dp(6))
         self.filter_btns = {}
-        for text, val in [("全部", None), ("已会", 0), ("一星", 1), ("二星", 2), ("三星", 3)]:
+        for text, val in [("未刷", None), ("已会", 0), ("一星", 1), ("二星", 2), ("三星", 3)]:
             b = ToggleButton(text=text, font_name=FONT, group="filter",
                              background_normal="", background_color=CHIP, color=TEXT)
             b.bind(on_release=lambda w, v=val: self.set_filter(v))
@@ -225,16 +227,17 @@ class SaomaleApp(App):
     # ----- 逻辑 -----
     def visible(self):
         qs = self.store.bank["questions"]
-        if self.filter_stars is None:
-            return list(range(len(qs)))
-        return [i for i, q in enumerate(qs) if q["stars"] == self.filter_stars]
+        if self.filter_stars is None:   # 「全部」= 还没刷过的题
+            return [i for i, q in enumerate(qs) if not q.get("done")]
+        return [i for i, q in enumerate(qs)
+                if q.get("done") and q["stars"] == self.filter_stars]
 
     def refresh(self):
         names = [b["name"] for b in self.store.banks]
         self.bank_spinner.values = names
         self.bank_spinner.text = names[self.store.current]
         qs = self.store.bank["questions"]
-        counts = [sum(1 for q in qs if q["stars"] == s) for s in range(4)]
+        counts = [sum(1 for q in qs if q.get("done") and q["stars"] == s) for s in range(4)]
         self.count_label.text = (f"共 {len(qs)} 题 · 已会 {counts[0]} · "
                                  f"一星 {counts[1]} · 二星 {counts[2]} · 三星 {counts[3]}")
         for val, b in self.filter_btns.items():
@@ -244,8 +247,8 @@ class SaomaleApp(App):
             b.color = (1, 1, 1, 1) if active else TEXT
         vis = self.visible()
         if not vis:
-            self.pos_label.text = "这个范围里还没有题"
-            self.stem.text = "给题目点星星后，就能在这里按星级集中复习。"
+            self.pos_label.text = "未刷的题刷完了" if self.filter_stars is None else "这个范围里还没有题"
+            self.stem.text = "全部题目都已归档，去各星级里复习，或点「重刷」从头来。" if self.filter_stars is None else "给题目点星星后，就能在这里按星级集中复习。"
             self.answer.text = ""
             self.paint_stars(0)
             return
@@ -274,13 +277,15 @@ class SaomaleApp(App):
             return
         q = self.store.bank["questions"][vis[self.index]]
         q["stars"] = self.pending_stars if self.pending_stars is not None else 0
+        q["done"] = True   # 刷过就离开「全部」，进对应档位
         self.pending_stars, self.show_answer = None, False
         self.store.save()
-        if self.filter_stars is None:
-            self.index = (self.index + 1) % len(vis)
-        else:
-            new_vis = self.visible()
-            if new_vis:
+        new_vis = self.visible()
+        if new_vis:
+            # 还留在当前范围（档位没变）就前进一题；离开了则原地落到下一题
+            if vis[self.index] in new_vis:
+                self.index = (new_vis.index(vis[self.index]) + 1) % len(new_vis)
+            else:
                 self.index = min(self.index, len(new_vis) - 1)
         self.refresh()
 
@@ -319,6 +324,15 @@ class SaomaleApp(App):
                            on_release=lambda *_: (popup.dismiss(), on_ok(entry.text))))
         box.add_widget(row)
         popup.open()
+
+    def reset_bank(self):
+        for q in self.store.bank["questions"]:
+            q["done"] = False
+            q["stars"] = 0
+        self.index, self.filter_stars, self.pending_stars = 0, None, None
+        self.store.save()
+        self.refresh()
+        self.show_msg("已恢复为未刷，从头开始。")
 
     def rename_bank(self):
         def ok(name):

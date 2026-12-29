@@ -13,10 +13,12 @@ struct HomeView: View {
 
     private var bank: QuestionBank? { store.currentBank }
 
-    private var currentQuestion: Question? {
-        guard let bank, bank.questions.indices.contains(index) else { return nil }
-        return bank.questions[index]
+    /// 首页只显示还没刷过的题；刷过的进「我的」对应档位，不再出现
+    private var queue: [Question] {
+        bank?.questions.filter { $0.tier == .unrated } ?? []
     }
+
+    private var currentQuestion: Question? { queue.first }
 
     var body: some View {
         ZStack {
@@ -78,7 +80,7 @@ struct HomeView: View {
     private func questionCard(question: Question, total: Int) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top) {
-                Text("第 \(index + 1) / \(total) 题")
+                Text("还剩 \(queue.count) 题 · 共 \(total) 题")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 10)
@@ -178,11 +180,8 @@ struct HomeView: View {
             dragOffset = .zero
             stars = 0
             showAnswer = store.alwaysShowAnswer
-            if index + 1 < bank.questions.count {
-                index += 1
-            } else {
-                finished = true
-            }
+            // 题目已记入对应档位并离开队列；队列空了就是刷完
+            finished = queue.isEmpty
             isFlyingOut = false
         }
     }
@@ -205,6 +204,7 @@ struct HomeView: View {
                 .foregroundStyle(.secondary)
 
             Button {
+                store.resetTiers(bankID: bank.id)
                 resetSession()
             } label: {
                 Label("再刷一遍", systemImage: "arrow.counterclockwise")

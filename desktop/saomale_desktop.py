@@ -16,7 +16,7 @@ from tkinter import filedialog, messagebox, simpledialog
 import customtkinter as ctk
 
 APP_NAME = "扫码了"
-VERSION = "1.1"
+VERSION = "1.2"
 
 ctk.set_appearance_mode("light")
 ctk.set_default_color_theme("blue")
@@ -177,6 +177,7 @@ class App(ctk.CTk):
         self._btn(top, "导入题库", self.import_file, primary=True).pack(side="left", padx=4)
         self._btn(top, "重命名", self.rename_bank, width=84).pack(side="left", padx=2)
         self._btn(top, "删除题库", self.delete_bank, width=92).pack(side="left", padx=2)
+        self._btn(top, "重刷", self.reset_bank, width=70).pack(side="left", padx=2)
         self.always_var = tk.BooleanVar(value=self.store.always_show)
         ctk.CTkSwitch(top, text="一直显示答案解析", variable=self.always_var,
                       command=self.on_always, progress_color=ACCENT,
@@ -188,7 +189,7 @@ class App(ctk.CTk):
         ctk.CTkLabel(filt, text="复习范围", font=ctk.CTkFont(family="Microsoft YaHei", size=14, weight="bold"),
                      text_color=TEXT).pack(side="left", padx=(0, 8))
         self.filter_btns = {}
-        for label, val in [("全部", None), ("已会", 0), ("一星", 1), ("二星", 2), ("三星", 3)]:
+        for label, val in [("未刷", None), ("已会", 0), ("一星", 1), ("二星", 2), ("三星", 3)]:
             b = self._btn(filt, label, lambda v=val: self.set_filter(v), width=84)
             b.pack(side="left", padx=3)
             self.filter_btns[val] = b
@@ -228,16 +229,17 @@ class App(ctk.CTk):
     # ----- 数据视图 -----
     def visible(self):
         qs = self.store.bank["questions"]
-        if self.filter_stars is None:
-            return list(range(len(qs)))
-        return [i for i, q in enumerate(qs) if q["stars"] == self.filter_stars]
+        if self.filter_stars is None:   # 「全部」= 还没刷过的题
+            return [i for i, q in enumerate(qs) if not q.get("done")]
+        return [i for i, q in enumerate(qs)
+                if q.get("done") and q["stars"] == self.filter_stars]
 
     def refresh(self):
         names = [b["name"] for b in self.store.banks]
         self.bank_box.configure(values=names)
         self.bank_box.set(names[self.store.current])
         qs = self.store.bank["questions"]
-        counts = [sum(1 for q in qs if q["stars"] == s) for s in range(4)]
+        counts = [sum(1 for q in qs if q.get("done") and q["stars"] == s) for s in range(4)]
         self.count_label.configure(
             text=f"共 {len(qs)} 题 · 已会 {counts[0]} · 一星 {counts[1]} · 二星 {counts[2]} · 三星 {counts[3]}")
         for val, b in self.filter_btns.items():
@@ -246,8 +248,8 @@ class App(ctk.CTk):
                         text_color="#ffffff" if active else TEXT)
         vis = self.visible()
         if not vis:
-            self.pos_label.configure(text="这个范围里还没有题")
-            self._set_text(self.stem, "给题目点星星后，就能在这里按星级集中复习。")
+            self.pos_label.configure(text="未刷的题刷完了 🎉" if self.filter_stars is None else "这个范围里还没有题")
+            self._set_text(self.stem, "全部题目都已归档，去「已会 / 一星 / 二星 / 三星」里复习，或点「重刷」从头来。" if self.filter_stars is None else "给题目点星星后，就能在这里按星级集中复习。")
             self._set_text(self.answer, "")
             self._paint_stars(0)
             return
@@ -286,15 +288,17 @@ class App(ctk.CTk):
             return
         q = self.store.bank["questions"][vis[self.index]]
         q["stars"] = self.pending_stars if self.pending_stars is not None else 0
+        q["done"] = True   # 刷过就离开「全部」，进对应档位
         self.pending_stars = None
         self.store.save()
         self.show_answer = False
         # 星级变化可能让本题离开当前筛选范围，索引不前进即可落到下一题
-        if self.filter_stars is None:
-            self.index = (self.index + 1) % len(vis)
-        else:
-            new_vis = self.visible()
-            if new_vis:
+        new_vis = self.visible()
+        if new_vis:
+            # 还留在当前范围（档位没变）就前进一题；离开了则原地落到下一题
+            if vis[self.index] in new_vis:
+                self.index = (new_vis.index(vis[self.index]) + 1) % len(new_vis)
+            else:
                 self.index = min(self.index, len(new_vis) - 1)
         self.refresh()
 
@@ -321,6 +325,15 @@ class App(ctk.CTk):
             self.index = 0
             self.filter_stars = None
             self.pending_stars = None
+            self.store.save()
+            self.refresh()
+
+    def reset_bank(self):
+        if messagebox.askyesno("重刷", "把当前题库全部题目恢复为未刷？星级记录会清空。"):
+            for q in self.store.bank["questions"]:
+                q["done"] = False
+                q["stars"] = 0
+            self.index, self.filter_stars, self.pending_stars = 0, None, None
             self.store.save()
             self.refresh()
 
