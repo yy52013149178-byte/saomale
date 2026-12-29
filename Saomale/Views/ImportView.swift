@@ -16,12 +16,10 @@ struct ImportView: View {
         var questions: [Question]
     }
 
+    // 放行所有文件类型，避免系统把 PDF/TXT 置灰选不了；
+    // 真正的格式校验在 DocumentParser 里按扩展名做。
     private var allowedTypes: [UTType] {
-        var types: [UTType] = [.pdf, .plainText]
-        if let docx = UTType(filenameExtension: "docx") {
-            types.append(docx)
-        }
-        return types
+        [.item]
     }
 
     var body: some View {
