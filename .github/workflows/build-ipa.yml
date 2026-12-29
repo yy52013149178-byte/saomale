@@ -7,7 +7,11 @@ name: Build unsigned IPA
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15, macos-26-intel, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -38,18 +42,18 @@ jobs:
 
       - name: Package unsigned IPA
         run: |
-          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -n 1)
           echo "App: $APP_PATH"
           test -n "$APP_PATH"
           rm -rf Payload Saomale-unsigned.ipa
           mkdir Payload
           cp -R "$APP_PATH" Payload/
-          zip -r Saomale-unsigned.ipa Payload
+          zip -r  Saomale-unsigned.ipa Payload
           ls -lh Saomale-unsigned.ipa
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Saomale-unsigned-ipa
+          name: Saomale-unsigned-ipa-${{ matrix.os }}
           path: Saomale-unsigned.ipa
           if-no-files-found: error
