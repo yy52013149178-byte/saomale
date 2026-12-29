@@ -1,0 +1,20 @@
+[app]
+title = 扫码了
+package.name = saomale
+package.domain = com.saomale
+source.dir = .
+source.include_exts = py,png,jpg,kv,atlas,otf,ttf
+version = 1.0
+requirements = python3,kivy,pypdf
+orientation = portrait
+fullscreen = 0
+icon.filename = %(source.dir)s/icon.png
+android.permissions = READ_EXTERNAL_STORAGE,READ_MEDIA_DOCUMENTS,MANAGE_EXTERNAL_STORAGE
+android.api = 34
+android.minapi = 24
+android.archs = arm64-v8a
+p4a.branch = develop
+
+[buildozer]
+log_level = 2
+warn_on_root = 0
