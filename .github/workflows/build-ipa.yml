@@ -68,9 +68,11 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install deps
-        run: pip install pypdf pyinstaller
+        run: pip install pypdf pyinstaller customtkinter pillow
+      - name: Make icon
+        run: python -c "import base64;from PIL import Image;open('icon.png','wb').write(base64.b64decode(open('icon.b64.txt').read()));Image.open('icon.png').save('icon.ico',sizes=[(256,256),(128,128),(64,64),(48,48),(32,32),(16,16)])"
       - name: Build exe
-        run: pyinstaller --onefile --windowed --name Saomale-Windows desktop/saomale_desktop.py
+        run: pyinstaller --onefile --windowed --name Saomale-Windows --icon icon.ico --add-data "icon.ico;." desktop/saomale_desktop.py
       - name: Upload exe artifact
         uses: actions/upload-artifact@v4
         with:
