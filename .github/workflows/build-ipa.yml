@@ -91,6 +91,8 @@ jobs:
         working-directory: android
         run: |
           python3 -c "import buildozer,os;p=os.path.join(os.path.dirname(buildozer.__file__),'targets','android.py');s=open(p).read();s=s.replace('build_tools_versions.append(parse(version))','v=parse(version)\n            if not v.is_prerelease: build_tools_versions.append(v)');open(p,'w').write(s);print('patched buildozer')"
+          buildozer android debug || true
+          yes | ~/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager --sdk_root=$HOME/.buildozer/android/platform/android-sdk --licenses || true
           buildozer android debug
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
