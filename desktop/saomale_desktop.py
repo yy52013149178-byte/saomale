@@ -1,25 +1,43 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """扫码了 电脑版 (Windows) — 本地刷题，不联网，数据与手机版不互通。
-导入 PDF / Word(.docx) / TXT，自动按题号切题，星级标记，左/右方向键翻题。
+导入 PDF / Word(.docx) / TXT，自动按题号切题。
+刷题逻辑与手机版一致：点星星标记掌握程度，点「下一题」确认；
+没点星星直接下一题 = 已会。没有上一题。
 """
 import json
 import os
 import re
 import sys
 import zipfile
-import xml.etree.ElementTree as ET
 import tkinter as tk
-from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, simpledialog
+
+import customtkinter as ctk
 
 APP_NAME = "扫码了"
-VERSION = "1.0"
+VERSION = "1.1"
+
+ctk.set_appearance_mode("light")
+ctk.set_default_color_theme("blue")
+
+ACCENT = "#f5a623"      # 怪兽黄
+ACCENT_DARK = "#e08e00"
+BG = "#f4f6fb"
+CARD = "#ffffff"
+ANSWER_BG = "#eef7ee"
+TEXT = "#1f2430"
+MUTED = "#7a8194"
 
 def data_path():
     base = os.environ.get("APPDATA") or os.path.expanduser("~")
     folder = os.path.join(base, "Saomale")
     os.makedirs(folder, exist_ok=True)
     return os.path.join(folder, "data.json")
+
+def resource_path(name):
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, name)
 
 # ---------- 解析切题（与手机版同一套规则） ----------
 
@@ -28,8 +46,7 @@ def extract_text(path):
     if ext == ".pdf":
         from pypdf import PdfReader
         reader = PdfReader(path)
-        parts = [(p.extract_text() or "") for p in reader.pages]
-        text = "\n".join(parts)
+        text = "\n".join((p.extract_text() or "") for p in reader.pages)
         if not text.strip():
             raise ValueError("没有从 PDF 里提取到文字，扫描版 PDF 请换文字版文件。")
         return text
@@ -73,8 +90,7 @@ def split_questions(text):
             continue
         m = ANSWER_MARK.search(body)
         if m:
-            stem = body[:m.start()].strip()
-            answer = body[m.start():].strip()
+            stem, answer = body[:m.start()].strip(), body[m.start():].strip()
         else:
             stem, answer = body, ""
         if stem:
@@ -86,14 +102,12 @@ def split_questions(text):
 class Store:
     def __init__(self):
         self.path = data_path()
-        self.banks = []          # [{"name": str, "questions": [...]}]
-        self.current = 0
-        self.always_show = False
+        self.banks, self.current, self.always_show = [], 0, False
         self.load()
         if not self.banks:
             self.banks = [{"name": "示例题库", "questions": [
                 {"stem": "欢迎使用扫码了电脑版。\n点上方「导入题库」选择 PDF / Word / TXT 文件即可开始。",
-                 "answer": "答案：点星星标记掌握程度，→ 或空格 下一题，← 上一题。", "stars": 0},
+                 "answer": "点星星标记掌握程度，再点「下一题」；没点星星直接下一题 = 已会。", "stars": 0},
                 {"stem": "示例题：1 + 1 = ?\nA. 1   B. 2   C. 3",
                  "answer": "答案：B\n解析：基础加法。", "stars": 0},
             ]}]
@@ -119,71 +133,97 @@ class Store:
 
 # ---------- 界面 ----------
 
-class App(tk.Tk):
+class App(ctk.CTk):
     def __init__(self):
         super().__init__()
         self.title(f"{APP_NAME} 电脑版 v{VERSION}")
-        self.geometry("900x640")
-        self.minsize(720, 520)
+        self.geometry("940x680")
+        self.minsize(760, 560)
+        self.configure(fg_color=BG)
+        try:
+            self.iconbitmap(resource_path("icon.ico"))
+        except Exception:
+            pass
         self.store = Store()
         self.index = 0
-        self.filter_stars = None   # None=全部, 0=已会, 1/2/3
+        self.filter_stars = None
         self.show_answer = False
+        self.pending_stars = None   # 本题已点选、待「下一题」确认的星级
         self._build()
         self.refresh()
-        self.bind("<Right>", lambda e: self.move(1))
-        self.bind("<space>", lambda e: self.move(1))
-        self.bind("<Left>", lambda e: self.move(-1))
+        self.bind("<Right>", lambda e: self.next_question())
+        self.bind("<space>", lambda e: self.next_question())
+        for n in (1, 2, 3):
+            self.bind(str(n), lambda e, n=n: self.pick_stars(n))
+
+    def _btn(self, parent, text, command, primary=False, width=110):
+        return ctk.CTkButton(parent, text=text, command=command, width=width, height=36,
+                             corner_radius=18,
+                             fg_color=ACCENT if primary else "#e8ecf5",
+                             hover_color=ACCENT_DARK if primary else "#d9e0ef",
+                             text_color="#ffffff" if primary else TEXT,
+                             font=ctk.CTkFont(family="Microsoft YaHei", size=14,
+                                              weight="bold" if primary else "normal"))
 
     def _build(self):
-        top = ttk.Frame(self, padding=10)
-        top.pack(fill="x")
-        ttk.Label(top, text="题库：").pack(side="left")
-        self.bank_box = ttk.Combobox(top, state="readonly", width=28)
+        top = ctk.CTkFrame(self, fg_color="transparent")
+        top.pack(fill="x", padx=18, pady=(16, 6))
+        ctk.CTkLabel(top, text="题库", font=ctk.CTkFont(family="Microsoft YaHei", size=14, weight="bold"),
+                     text_color=TEXT).pack(side="left", padx=(0, 8))
+        self.bank_box = ctk.CTkComboBox(top, width=300, height=36, corner_radius=12,
+                                        font=ctk.CTkFont(family="Microsoft YaHei", size=14),
+                                        command=self.on_bank_change)
         self.bank_box.pack(side="left", padx=4)
-        self.bank_box.bind("<<ComboboxSelected>>", self.on_bank_change)
-        ttk.Button(top, text="导入题库", command=self.import_file).pack(side="left", padx=4)
-        ttk.Button(top, text="重命名", command=self.rename_bank).pack(side="left", padx=2)
-        ttk.Button(top, text="删除题库", command=self.delete_bank).pack(side="left", padx=2)
+        self._btn(top, "导入题库", self.import_file, primary=True).pack(side="left", padx=4)
+        self._btn(top, "重命名", self.rename_bank, width=84).pack(side="left", padx=2)
+        self._btn(top, "删除题库", self.delete_bank, width=92).pack(side="left", padx=2)
         self.always_var = tk.BooleanVar(value=self.store.always_show)
-        ttk.Checkbutton(top, text="一直显示答案解析", variable=self.always_var,
-                        command=self.on_always).pack(side="right")
+        ctk.CTkSwitch(top, text="一直显示答案解析", variable=self.always_var,
+                      command=self.on_always, progress_color=ACCENT,
+                      font=ctk.CTkFont(family="Microsoft YaHei", size=13),
+                      text_color=TEXT).pack(side="right")
 
-        filt = ttk.Frame(self, padding=(10, 0))
-        filt.pack(fill="x")
-        ttk.Label(filt, text="复习范围：").pack(side="left")
+        filt = ctk.CTkFrame(self, fg_color="transparent")
+        filt.pack(fill="x", padx=18, pady=6)
+        ctk.CTkLabel(filt, text="复习范围", font=ctk.CTkFont(family="Microsoft YaHei", size=14, weight="bold"),
+                     text_color=TEXT).pack(side="left", padx=(0, 8))
         self.filter_btns = {}
         for label, val in [("全部", None), ("已会", 0), ("一星", 1), ("二星", 2), ("三星", 3)]:
-            b = ttk.Button(filt, text=label, command=lambda v=val: self.set_filter(v))
-            b.pack(side="left", padx=2)
+            b = self._btn(filt, label, lambda v=val: self.set_filter(v), width=84)
+            b.pack(side="left", padx=3)
             self.filter_btns[val] = b
-        self.count_label = ttk.Label(filt, text="")
+        self.count_label = ctk.CTkLabel(filt, text="", text_color=MUTED,
+                                        font=ctk.CTkFont(family="Microsoft YaHei", size=13))
         self.count_label.pack(side="right")
 
-        card = ttk.Frame(self, padding=16)
-        card.pack(fill="both", expand=True, padx=12, pady=10)
-        self.pos_label = ttk.Label(card, text="", font=("Microsoft YaHei", 11, "bold"))
-        self.pos_label.pack(anchor="w")
-        self.stem = tk.Text(card, wrap="word", font=("Microsoft YaHei", 14),
-                            height=10, relief="flat", bg="#f7f7fa")
-        self.stem.pack(fill="both", expand=True, pady=8)
-        self.stem.config(state="disabled")
-        self.answer = tk.Text(card, wrap="word", font=("Microsoft YaHei", 12),
-                              height=5, relief="flat", bg="#eef6ee")
-        self.answer.pack(fill="x", pady=4)
-        self.answer.config(state="disabled")
+        card = ctk.CTkFrame(self, fg_color=CARD, corner_radius=24)
+        card.pack(fill="both", expand=True, padx=18, pady=10)
+        self.pos_label = ctk.CTkLabel(card, text="", text_color=ACCENT_DARK,
+                                      font=ctk.CTkFont(family="Microsoft YaHei", size=14, weight="bold"))
+        self.pos_label.pack(anchor="w", padx=24, pady=(18, 4))
+        self.stem = ctk.CTkTextbox(card, wrap="word", fg_color="transparent", text_color=TEXT,
+                                   font=ctk.CTkFont(family="Microsoft YaHei", size=17), height=240)
+        self.stem.pack(fill="both", expand=True, padx=18, pady=4)
+        self.stem.configure(state="disabled")
+        self.answer = ctk.CTkTextbox(card, wrap="word", fg_color=ANSWER_BG, corner_radius=16,
+                                     text_color=TEXT, font=ctk.CTkFont(family="Microsoft YaHei", size=14),
+                                     height=110)
+        self.answer.pack(fill="x", padx=18, pady=(4, 18))
+        self.answer.configure(state="disabled")
 
-        bottom = ttk.Frame(self, padding=10)
-        bottom.pack(fill="x")
-        ttk.Button(bottom, text="← 上一题", command=lambda: self.move(-1)).pack(side="left", padx=4)
+        bottom = ctk.CTkFrame(self, fg_color="transparent")
+        bottom.pack(fill="x", padx=18, pady=(4, 18))
         self.star_btns = []
         for i in range(1, 4):
-            b = tk.Button(bottom, text="☆", font=("Microsoft YaHei", 18),
-                          command=lambda n=i: self.set_stars(n))
-            b.pack(side="left", padx=2)
+            b = ctk.CTkButton(bottom, text="☆", width=56, height=48, corner_radius=16,
+                              fg_color="#ffffff", hover_color="#fff3d6", text_color="#c9cedb",
+                              font=ctk.CTkFont(size=26), command=lambda n=i: self.pick_stars(n))
+            b.pack(side="left", padx=4)
             self.star_btns.append(b)
-        ttk.Button(bottom, text="显示答案解析", command=self.toggle_answer).pack(side="left", padx=10)
-        ttk.Button(bottom, text="下一题 →", command=lambda: self.move(1)).pack(side="right", padx=4)
+        ctk.CTkLabel(bottom, text="点星星标记，不点 = 已会", text_color=MUTED,
+                     font=ctk.CTkFont(family="Microsoft YaHei", size=12)).pack(side="left", padx=8)
+        self._btn(bottom, "显示答案解析", self.toggle_answer, width=130).pack(side="left", padx=6)
+        self._btn(bottom, "下一题 →", self.next_question, primary=True, width=150).pack(side="right", padx=4)
 
     # ----- 数据视图 -----
     def visible(self):
@@ -194,50 +234,68 @@ class App(tk.Tk):
 
     def refresh(self):
         names = [b["name"] for b in self.store.banks]
-        self.bank_box["values"] = names
-        self.bank_box.current(self.store.current)
+        self.bank_box.configure(values=names)
+        self.bank_box.set(names[self.store.current])
         qs = self.store.bank["questions"]
         counts = [sum(1 for q in qs if q["stars"] == s) for s in range(4)]
-        self.count_label.config(
+        self.count_label.configure(
             text=f"共 {len(qs)} 题 · 已会 {counts[0]} · 一星 {counts[1]} · 二星 {counts[2]} · 三星 {counts[3]}")
+        for val, b in self.filter_btns.items():
+            active = val == self.filter_stars
+            b.configure(fg_color=ACCENT if active else "#e8ecf5",
+                        text_color="#ffffff" if active else TEXT)
         vis = self.visible()
         if not vis:
-            self.pos_label.config(text="这个范围里还没有题")
+            self.pos_label.configure(text="这个范围里还没有题")
             self._set_text(self.stem, "给题目点星星后，就能在这里按星级集中复习。")
             self._set_text(self.answer, "")
+            self._paint_stars(0)
             return
         self.index = max(0, min(self.index, len(vis) - 1))
         q = qs[vis[self.index]]
-        self.pos_label.config(text=f"第 {self.index + 1} / {len(vis)} 题")
+        self.pos_label.configure(text=f"第 {self.index + 1} / {len(vis)} 题")
         self._set_text(self.stem, q["stem"])
         show = self.show_answer or self.store.always_show
         self._set_text(self.answer, q["answer"] if show else "（答案已隐藏，点「显示答案解析」查看）")
+        self._paint_stars(self.pending_stars if self.pending_stars is not None else q["stars"])
+
+    def _paint_stars(self, stars):
         for i, b in enumerate(self.star_btns, 1):
-            b.config(text="★" if q["stars"] >= i else "☆",
-                     fg="#f5a623" if q["stars"] >= i else "#999999")
+            on = stars >= i
+            b.configure(text="★" if on else "☆",
+                        text_color=ACCENT if on else "#c9cedb",
+                        fg_color="#fff3d6" if on else "#ffffff")
 
     @staticmethod
     def _set_text(widget, text):
-        widget.config(state="normal")
+        widget.configure(state="normal")
         widget.delete("1.0", "end")
         widget.insert("1.0", text)
-        widget.config(state="disabled")
+        widget.configure(state="disabled")
 
-    # ----- 操作 -----
-    def move(self, delta):
-        vis = self.visible()
-        if vis:
-            self.index = (self.index + delta) % len(vis)
-            self.show_answer = False
-            self.refresh()
+    # ----- 操作：点星星 -> 下一题确认；不点星星 -> 已会 -----
+    def pick_stars(self, n):
+        if not self.visible():
+            return
+        self.pending_stars = 0 if self.pending_stars == n else n
+        self._paint_stars(self.pending_stars)
 
-    def set_stars(self, n):
+    def next_question(self):
         vis = self.visible()
         if not vis:
             return
         q = self.store.bank["questions"][vis[self.index]]
-        q["stars"] = 0 if q["stars"] == n else n
+        q["stars"] = self.pending_stars if self.pending_stars is not None else 0
+        self.pending_stars = None
         self.store.save()
+        self.show_answer = False
+        # 星级变化可能让本题离开当前筛选范围，索引不前进即可落到下一题
+        if self.filter_stars is None:
+            self.index = (self.index + 1) % len(vis)
+        else:
+            new_vis = self.visible()
+            if new_vis:
+                self.index = min(self.index, len(new_vis) - 1)
         self.refresh()
 
     def toggle_answer(self):
@@ -247,6 +305,7 @@ class App(tk.Tk):
     def set_filter(self, val):
         self.filter_stars = val
         self.index = 0
+        self.pending_stars = None
         self.show_answer = False
         self.refresh()
 
@@ -255,12 +314,15 @@ class App(tk.Tk):
         self.store.save()
         self.refresh()
 
-    def on_bank_change(self, _event):
-        self.store.current = self.bank_box.current()
-        self.index = 0
-        self.filter_stars = None
-        self.store.save()
-        self.refresh()
+    def on_bank_change(self, name):
+        names = [b["name"] for b in self.store.banks]
+        if name in names:
+            self.store.current = names.index(name)
+            self.index = 0
+            self.filter_stars = None
+            self.pending_stars = None
+            self.store.save()
+            self.refresh()
 
     def rename_bank(self):
         name = simpledialog.askstring("重命名题库", "新名称：",
@@ -295,8 +357,8 @@ class App(tk.Tk):
         if not questions:
             messagebox.showerror("导入失败", "没有切出题目，请确认文件里有题号（如 1. 2. 3.）。")
             return
-        default_name = os.path.splitext(os.path.basename(path))[0]
-        PreviewDialog(self, default_name, questions, self._save_import)
+        PreviewDialog(self, os.path.splitext(os.path.basename(path))[0],
+                      questions, self._save_import)
 
     def _save_import(self, name, questions):
         self.store.banks.append({"name": name, "questions": questions})
@@ -306,36 +368,40 @@ class App(tk.Tk):
         self.store.save()
         self.refresh()
 
-class PreviewDialog(tk.Toplevel):
+class PreviewDialog(ctk.CTkToplevel):
     def __init__(self, parent, bank_name, questions, on_save):
         super().__init__(parent)
         self.title("导入预览")
-        self.geometry("760x560")
-        self.questions = questions
-        self.on_save = on_save
-        top = ttk.Frame(self, padding=10)
-        top.pack(fill="x")
-        ttk.Label(top, text="题库名称：").pack(side="left")
+        self.geometry("780x580")
+        self.configure(fg_color=BG)
+        self.questions, self.on_save = questions, on_save
+        top = ctk.CTkFrame(self, fg_color="transparent")
+        top.pack(fill="x", padx=16, pady=12)
+        ctk.CTkLabel(top, text="题库名称", font=ctk.CTkFont(family="Microsoft YaHei", size=14, weight="bold"),
+                     text_color=TEXT).pack(side="left", padx=(0, 8))
         self.name_var = tk.StringVar(value=bank_name)
-        ttk.Entry(top, textvariable=self.name_var, width=40).pack(side="left", padx=4)
-        self.info = ttk.Label(top, text="")
+        ctk.CTkEntry(top, textvariable=self.name_var, width=340, height=36, corner_radius=12,
+                     font=ctk.CTkFont(family="Microsoft YaHei", size=14)).pack(side="left", padx=4)
+        self.info = ctk.CTkLabel(top, text="", text_color=MUTED,
+                                 font=ctk.CTkFont(family="Microsoft YaHei", size=13))
         self.info.pack(side="right")
-        self.listbox = tk.Listbox(self, font=("Microsoft YaHei", 11))
-        self.listbox.pack(fill="both", expand=True, padx=10)
-        bottom = ttk.Frame(self, padding=10)
-        bottom.pack(fill="x")
-        ttk.Button(bottom, text="删除选中题", command=self.delete_selected).pack(side="left", padx=4)
-        ttk.Button(bottom, text="与下一题合并", command=self.merge_next).pack(side="left", padx=4)
-        ttk.Button(bottom, text="取消", command=self.destroy).pack(side="right", padx=4)
-        ttk.Button(bottom, text="保存题库", command=self.save).pack(side="right", padx=4)
+        self.listbox = tk.Listbox(self, font=("Microsoft YaHei", 11), relief="flat",
+                                  bg="#ffffff", highlightthickness=0)
+        self.listbox.pack(fill="both", expand=True, padx=16)
+        bottom = ctk.CTkFrame(self, fg_color="transparent")
+        bottom.pack(fill="x", padx=16, pady=12)
+        parent._btn(bottom, "删除选中题", self.delete_selected).pack(side="left", padx=4)
+        parent._btn(bottom, "与下一题合并", self.merge_next, width=130).pack(side="left", padx=4)
+        parent._btn(bottom, "取消", self.destroy, width=84).pack(side="right", padx=4)
+        parent._btn(bottom, "保存题库", self.save, primary=True).pack(side="right", padx=4)
         self.reload()
+        self.grab_set()
 
     def reload(self):
         self.listbox.delete(0, "end")
         for i, q in enumerate(self.questions, 1):
-            first = q["stem"].split("\n")[0][:60]
-            self.listbox.insert("end", f"第 {i} 题：{first}")
-        self.info.config(text=f"共切出 {len(self.questions)} 道题")
+            self.listbox.insert("end", f"第 {i} 题：{q['stem'].splitlines()[0][:60]}")
+        self.info.configure(text=f"共切出 {len(self.questions)} 道题")
 
     def delete_selected(self):
         sel = self.listbox.curselection()
@@ -353,8 +419,7 @@ class PreviewDialog(tk.Toplevel):
             self.reload()
 
     def save(self):
-        name = self.name_var.get().strip() or "未命名题库"
-        self.on_save(name, self.questions)
+        self.on_save(self.name_var.get().strip() or "未命名题库", self.questions)
         self.destroy()
 
 if __name__ == "__main__":
