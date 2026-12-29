@@ -81,6 +81,7 @@ jobs:
           if-no-files-found: error
   build-android:
     runs-on: ubuntu-latest
+    container: kivy/buildozer:latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -89,11 +90,9 @@ jobs:
           base64 -d icon.b64.txt > android/icon.png
           curl -L -o android/NotoSansSC-Regular.otf https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf
           ls -lh android/
-      - name: Build APK with Buildozer
-        uses: ArtemSBulgakov/buildozer-action@v1
-        with:
-          workdir: android
-          buildozer_version: stable
+      - name: Build APK
+        working-directory: android
+        run: buildozer android debug
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
