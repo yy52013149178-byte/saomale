@@ -5,7 +5,7 @@ package.domain = com.saomale
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,otf,ttf
 version = 1.01
-requirements = python3,kivy,pypdf
+requirements = python3,kivy,pypdf,charset-normalizer==3.3.2
 orientation = portrait
 fullscreen = 0
 icon.filename = %(source.dir)s/icon.png
