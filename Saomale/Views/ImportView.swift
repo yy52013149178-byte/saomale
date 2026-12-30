@@ -16,10 +16,10 @@ struct ImportView: View {
         var questions: [Question]
     }
 
-    // 放行所有文件类型，避免系统把 PDF/TXT 置灰选不了；
+    // .data = 所有文件可单选（.item 是抽象类，能看不能点）；
     // 真正的格式校验在 DocumentParser 里按扩展名做。
     private var allowedTypes: [UTType] {
-        [.item]
+        [.data]
     }
 
     var body: some View {
