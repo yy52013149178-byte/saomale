@@ -4,6 +4,7 @@ import Combine
 /// 本地数据存储：全部数据以 JSON 存在 Documents 目录。
 /// Bundle ID 固定（com.saomale.app），覆盖安装升级不会丢数据。
 final class Store: ObservableObject {
+    @Published var pendingImportURL: URL?
     @Published var data: AppData {
         didSet { save() }
     }

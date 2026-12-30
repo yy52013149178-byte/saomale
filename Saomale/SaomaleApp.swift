@@ -8,11 +8,13 @@ struct SaomaleApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(store)
+                .onOpenURL { url in store.pendingImportURL = url }
         }
     }
 }
 
 struct ContentView: View {
+    @EnvironmentObject var store: Store
     @State private var selectedTab = 0
 
     var body: some View {
@@ -30,5 +32,8 @@ struct ContentView: View {
         // 液态玻璃底栏：半透明材质 + 高光顶边
         .toolbarBackground(.ultraThinMaterial, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
+        .onChange(of: store.pendingImportURL) { _, url in
+            if url != nil { selectedTab = 1 }
+        }
     }
 }

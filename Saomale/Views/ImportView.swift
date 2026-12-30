@@ -33,7 +33,7 @@ struct ImportView: View {
                             .foregroundStyle(.blue)
                         Text("导入题库")
                             .font(.title2.weight(.bold))
-                        Text("选择 PDF / Word(.docx) / TXT 文件，\n软件会在手机本地自动按题号切成一道一道题目。")
+                        Text("选择 PDF / Word(.docx) / TXT 文件，\n也可以在微信/QQ 里长按文件 → 用其他应用打开 → 扫码了。")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -93,6 +93,14 @@ struct ImportView: View {
         .sheet(item: $preview) { data in
             ImportPreviewView(bankName: data.bankName, questions: data.questions) {
                 selectedTab = 0
+            }
+        }
+        .onChange(of: store.pendingImportURL) { _, url in
+            if let url { store.pendingImportURL = nil; parseFile(url) }
+        }
+        .onAppear {
+            if let url = store.pendingImportURL {
+                store.pendingImportURL = nil; parseFile(url)
             }
         }
         .alert("导入失败", isPresented: Binding(
